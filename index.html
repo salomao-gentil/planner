@@ -1,0 +1,156 @@
+<!doctype html>
+<html lang="pt-BR" data-theme="light">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>Rotina Semanal</title>
+  <link rel="shortcut icon" href="src/img/nerd-face_1f913.png" type="image/x-icon">
+  <link rel="stylesheet" href="src/css/style.css">
+</head>
+
+<body>
+  <!-- Intro / Splash (entrada Apple-like) -->
+  <div class="intro" id="intro" aria-hidden="true">
+    <div class="introCard">
+      <div class="introIcon" aria-hidden="true">
+        <!-- "orb" -->
+        <span class="orb"></span>
+      </div>
+      <h2>Rotina Semanal</h2>
+      <p>Organize sua semana com fluidez.</p>
+      <div class="progress" aria-hidden="true"><span></span></div>
+    </div>
+  </div>
+
+  <div class="app" id="appRoot">
+    <header class="topbar">
+      <div class="title">
+        <h1>Rotina Semanal</h1>
+        <small>Quadro ⇄ Calendário • Drag & Drop • Subtarefas • Exportar CSV/PDF</small>
+      </div>
+
+      <div class="controls">
+        <!-- View switch -->
+        <div class="seg" role="tablist" aria-label="Modo de visualização">
+          <button class="segBtn" id="viewKanban" role="tab" aria-selected="true" data-view="kanban">Quadro</button>
+          <button class="segBtn" id="viewCalendar" role="tab" aria-selected="false" data-view="calendar">Calendário</button>
+        </div>
+
+        <div class="pill">
+          <span>Concluídas</span>
+          <button class="toggle" id="toggleDone" data-on="true" role="switch" aria-checked="true"></button>
+        </div>
+
+        <div class="pill">
+          <span>Tema claro</span>
+          <button class="toggle" id="toggleTheme" data-on="true" role="switch" aria-checked="true"></button>
+        </div>
+
+        <button class="btn" id="prevWeek" aria-label="Semana anterior">◀</button>
+        <button class="btn" id="nextWeek" aria-label="Próxima semana">▶</button>
+
+        <button class="btn" id="exportCSV" aria-label="Exportar CSV">CSV</button>
+        <button class="btn" id="exportPDF" aria-label="Exportar PDF">PDF</button>
+
+        <button class="btn primary" id="addTask">Nova</button>
+      </div>
+    </header>
+
+    <section class="board" aria-label="Quadro da semana">
+      <div class="weekHeader">
+        <div class="weekLabel" id="weekLabel">Carregando…</div>
+        <div class="weekHint" id="hint">Arraste para mover e reordenar</div>
+      </div>
+
+      <!-- Skeleton loader -->
+      <div id="skeleton" class="skeletonWrap" aria-label="Carregando conteúdo"></div>
+
+      <!-- Conteúdo -->
+      <div class="weekStage" id="weekStage" style="display:none;">
+        <div class="weekView" id="weekView">
+          <div class="grid" id="grid"></div>
+          <div class="calendar" id="calendar" hidden></div>
+        </div>
+      </div>
+    </section>
+  </div>
+
+  <!-- Modal -->
+  <div class="backdrop" id="backdrop" aria-hidden="true">
+    <div class="modal" role="dialog" aria-modal="true" aria-labelledby="modalTitle">
+      <div class="modalHead">
+        <div>
+          <h3 id="modalTitle">Nova tarefa</h3>
+          <p id="modalSubtitle">Adicione detalhes e subtarefas.</p>
+        </div>
+        <button class="iconBtn" id="closeModal" aria-label="Fechar">×</button>
+      </div>
+
+      <form class="form" id="taskForm">
+        <!-- Título horizontal -->
+        <label class="labelInline">
+          <span class="labelText">Título *</span>
+          <input type="text" id="title" placeholder="Ex.: Academia, Reunião, Estudar…" maxlength="60" required />
+        </label>
+
+        <div class="row">
+          <label>
+            Dia
+            <select id="day"></select>
+          </label>
+
+          <label>
+            Prioridade
+            <select id="priority">
+              <option value="baixa">Baixa</option>
+              <option value="media" selected>Média</option>
+              <option value="alta">Alta</option>
+            </select>
+          </label>
+        </div>
+
+        <div class="row">
+          <label>
+            Início
+            <input type="time" id="startTime" />
+          </label>
+          <label>
+            Fim
+            <input type="time" id="endTime" />
+          </label>
+        </div>
+
+        <label>
+          Notas
+          <textarea id="notes" placeholder="Detalhes rápidos…"></textarea>
+        </label>
+
+        <!-- Subtarefas -->
+        <div class="subtasks">
+          <div class="subHead">
+            <div>
+              <strong>Subtarefas</strong>
+              <span class="muted">Checklist</span>
+            </div>
+            <div class="subAdd">
+              <input type="text" id="subInput" placeholder="Adicionar subtarefa…" maxlength="60" />
+              <button type="button" class="btn mini" id="addSubBtn">Adicionar</button>
+            </div>
+          </div>
+          <div class="subList" id="subList" aria-label="Lista de subtarefas"></div>
+        </div>
+
+        <div class="modalFoot">
+          <button type="button" class="btn" id="cancelBtn">Cancelar</button>
+          <button type="submit" class="btn primary" id="saveBtn">Salvar</button>
+        </div>
+      </form>
+    </div>
+  </div>
+
+  <!-- Toast -->
+  <div class="toastWrap" id="toastWrap" aria-live="polite" aria-atomic="true"></div>
+
+  <script src="src/js/script.js"></script>
+</body>
+</html>
