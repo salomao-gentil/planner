@@ -11,7 +11,9 @@
 
   function startOfWeek(date){
     const d = new Date(date);
-    const day = d.getDay(); // 0=Dom, 1=Seg
+    const day = d.getDay(); // 0=Dom, 1=Seg...
+    // Ajuste: No Brasil a semana começa domingo ou segunda?
+    // Seu código original assumia Segunda como início (day===0 ? -6).
     const diff = (day === 0 ? -6 : 1 - day);
     d.setDate(d.getDate() + diff);
     d.setHours(0,0,0,0);
@@ -51,6 +53,7 @@
   // Toast
   function toast(type, title, message, timeout=2200){
     const wrap = $("#toastWrap");
+    if(!wrap) return;
     const el = document.createElement("div");
     el.className = `toast ${type}`;
     el.innerHTML = `
@@ -65,7 +68,7 @@
 
     const close = () => {
       el.classList.add("out");
-      setTimeout(() => el.remove(), 230);
+      setTimeout(() => { if(el.parentElement) el.remove(); }, 230);
     };
     $(".x", el).addEventListener("click", close);
     setTimeout(close, timeout);
@@ -136,8 +139,10 @@
     state.theme = theme;
     saveState();
     const isLight = theme === "light";
-    toggleTheme.dataset.on = String(isLight);
-    toggleTheme.setAttribute("aria-checked", String(isLight));
+    if(toggleTheme) {
+        toggleTheme.dataset.on = String(isLight);
+        toggleTheme.setAttribute("aria-checked", String(isLight));
+    }
   }
 
   function applyView(view){
@@ -169,8 +174,11 @@
         ? task.subtasks.map(s => ({ id: s.id ?? uid(), text: s.text ?? "", done: !!s.done }))
         : [];
     }else{
+      // Se estiver abrindo vazio, usa o dia selecionado atualmente (se formos adicionar)
+      // Se não, usa 0. Se já estiver no select, mantemos.
+      if(daySelect.value === "") daySelect.value = "0";
+      
       titleInput.value = "";
-      daySelect.value = "0";
       prioritySelect.value = "media";
       notesInput.value = "";
       startTimeInput.value = "";
@@ -234,12 +242,14 @@
     modalSubtasks.push({ id: uid(), text, done:false });
     subInput.value = "";
     renderSubtasks();
+    subInput.focus();
   }
   addSubBtn.addEventListener("click", addSubtaskFromInput);
   subInput.addEventListener("keydown", (e)=>{ if(e.key==="Enter"){ e.preventDefault(); addSubtaskFromInput(); }});
 
   // Day select
   function populateDaySelect(weekStart){
+    const currentVal = daySelect.value;
     daySelect.innerHTML = "";
     for(let i=0;i<7;i++){
       const dt = addDays(weekStart, i);
@@ -247,6 +257,10 @@
       opt.value = String(i);
       opt.textContent = `${DOW[i]} • ${formatDate(dt)}`;
       daySelect.appendChild(opt);
+    }
+    // Tenta manter a seleção
+    if(currentVal && Number(currentVal) >=0 && Number(currentVal) <=6) {
+        daySelect.value = currentVal;
     }
   }
 
@@ -258,6 +272,7 @@
   }
   function getWeekTasks(weekStart){
     const wk = ensureWeek(weekStart);
+    // Sanitização e migração de dados
     wk.tasks = (wk.tasks ?? []).map(t => ({
       id: t.id ?? uid(),
       title: t.title ?? "",
@@ -329,12 +344,8 @@
         .sort((a,b)=> (a.order ?? 0) - (b.order ?? 0));
 
       if(dayTasks.length===0){
-        const empty = document.createElement("div");
-        empty.style.color = "var(--muted)";
-        empty.style.fontSize = "12px";
-        empty.style.padding = "8px 2px";
-        empty.textContent = "Sem tarefas.";
-        list.appendChild(empty);
+        // Mantém área de drop mesmo vazio
+        list.style.minHeight = "40px";
       }else{
         for(const task of dayTasks) list.appendChild(renderCard(task));
       }
@@ -363,7 +374,7 @@
     const prog = subtasksProgress(task);
 
     const timeTag = (task.startTime || task.endTime)
-      ? `<span class="tag">⏱ ${safeText(task.startTime || "--:--")}–${safeText(task.endTime || "--:--")}</span>`
+      ? `<span class="tag">⏱ ${safeText(task.startTime || "--")}–${safeText(task.endTime || "--")}</span>`
       : "";
     const subTag = prog ? `<span class="tag">☑ ${prog}</span>` : "";
 
@@ -375,7 +386,7 @@
       <div class="content">
         <h4 title="${safeText(task.title)}">${safeText(task.title)}</h4>
         <div class="meta">
-          <span class="tag ${prioClass}">PRIO: ${prioLabel}</span>
+          <span class="tag ${prioClass}">${prioLabel}</span>
           ${timeTag}
           ${subTag}
           ${task.notes ? `<span class="tag">📝</span>` : ""}
@@ -412,29 +423,39 @@
     return card;
   }
 
-  // Sortable
+  // Sortable Logic (Desktop)
   function getDragAfterElement(container, y){
     const els = [...container.querySelectorAll(".card:not(.dragging)")];
-    let closest = { offset: Number.NEGATIVE_INFINITY, element: null };
-    for(const child of els){
-      const rect = child.getBoundingClientRect();
-      const offset = y - (rect.top + rect.height/2);
-      if(offset < 0 && offset > closest.offset) closest = { offset, element: child };
-    }
-    return closest.element;
+    return els.reduce((closest, child) => {
+        const box = child.getBoundingClientRect();
+        const offset = y - box.top - box.height / 2;
+        if(offset < 0 && offset > closest.offset) {
+            return { offset: offset, element: child };
+        } else {
+            return closest;
+        }
+    }, { offset: Number.NEGATIVE_INFINITY }).element;
   }
 
   function bindSortableList(listEl, dayIndex){
     listEl.addEventListener("dragover", (e)=>{
       e.preventDefault();
+      // Remove marcador se estiver em outra lista
+      if(dropMarker.parentElement && dropMarker.parentElement !== listEl) {
+        dropMarker.remove();
+      }
+      
       const afterEl = getDragAfterElement(listEl, e.clientY);
-      if(dropMarker.parentElement !== listEl) dropMarker.remove();
+      
+      // Limpa mensagem vazia se existir
+      const emptyMsg = Array.from(listEl.childNodes).find(n => n.nodeType === 3 || (n.tagName === 'DIV' && !n.classList.contains('card') && !n.classList.contains('dropMarker')));
+      if(emptyMsg && emptyMsg.textContent === "Sem tarefas.") emptyMsg.remove();
 
-      const empty = [...listEl.children].find(ch => !ch.classList.contains("card") && (ch.textContent||"").includes("Sem tarefas"));
-      if(empty) empty.remove();
-
-      if(afterEl==null) listEl.appendChild(dropMarker);
-      else listEl.insertBefore(dropMarker, afterEl);
+      if(afterEl == null) {
+        listEl.appendChild(dropMarker);
+      } else {
+        listEl.insertBefore(dropMarker, afterEl);
+      }
     });
 
     listEl.addEventListener("drop", (e)=>{
@@ -443,20 +464,24 @@
       if(!id) return;
 
       const dragged = document.querySelector(`.card[data-id="${CSS.escape(id)}"]`);
+      // Verifica se o drop foi válido (dentro de uma lista com o marker)
       if(dragged && dropMarker.parentElement === listEl){
         listEl.insertBefore(dragged, dropMarker);
         dropMarker.remove();
+        
+        // Atualiza a lógica
+        persistOrderFromDOM(dayIndex);
+        
+        // Atualiza o dia da tarefa se mudou de coluna
+        const tasks = getWeekTasks(currentWeekStart);
+        const t = tasks.find(x => x.id === id);
+        if(t && Number(t.day) !== dayIndex){
+          t.day = String(dayIndex);
+          setWeekTasks(currentWeekStart, tasks);
+        }
+        // Re-renderiza para garantir limpeza e ordenação
+        renderAll(currentWeekStart);
       }
-
-      persistOrderFromDOM(dayIndex);
-
-      const tasks = getWeekTasks(currentWeekStart);
-      const t = tasks.find(x => x.id === id);
-      if(t && Number(t.day) !== dayIndex){
-        t.day = String(dayIndex);
-        setWeekTasks(currentWeekStart, tasks);
-      }
-      renderAll(currentWeekStart);
     });
   }
 
@@ -475,7 +500,10 @@
   }
 
   // Calendar
-  const CAL_START = 6, CAL_END = 22, HOUR_HEIGHT = 48;
+  const CAL_START = 6; // 06:00
+  const CAL_END = 23;  // 23:00
+  const CAL_HOURS = CAL_END - CAL_START + 1;
+  const HOUR_HEIGHT = 48; // Igual ao CSS
 
   function renderCalendar(weekStart){
     calendar.innerHTML = "";
@@ -516,6 +544,7 @@
       dayCols.push(inner);
       body.appendChild(dayCol);
     }
+    body.style.height = `${CAL_HOURS * HOUR_HEIGHT + 20}px`; // Altura forçada para scroll funcionar
     calendar.appendChild(body);
 
     const tasks = getWeekTasks(weekStart).filter(t => state.showDone ? true : !t.done);
@@ -529,30 +558,42 @@
       let end = timeToMin(t.endTime);
 
       let topMin, heightMin;
+      // Se não tem hora, coloca no topo como "All day" (simulado)
       if(start == null){
-        topMin = CAL_START*60; heightMin = 40;
-      }else{
-        topMin = Math.max(start, CAL_START*60);
-        if(end == null || end <= start) end = start + 60;
-        const clampedEnd = Math.min(end, (CAL_END+1)*60);
-        heightMin = Math.max(30, clampedEnd - topMin);
+         // Ignoramos tarefas sem hora no visual de calendário ou colocamos às 06:00
+         topMin = CAL_START*60; heightMin = 30;
+      } else {
+         // Clamping visual: Se começa antes das 6, mostra cortado ou no início
+         topMin = Math.max(start, CAL_START*60);
+         
+         if(end == null || end <= start) end = start + 60;
+         // Clamping final
+         const clampedEnd = Math.min(end, (CAL_END+1)*60);
+         
+         heightMin = clampedEnd - topMin;
+         if (heightMin < 20) heightMin = 20; // Altura mínima visual
       }
 
-      const topPx = ((topMin - CAL_START*60)/60) * HOUR_HEIGHT;
-      const heightPx = (heightMin/60) * HOUR_HEIGHT;
+      // Converte minutos relativos ao início do calendário em pixels
+      const offsetMin = topMin - (CAL_START*60);
+      const topPx = (offsetMin / 60) * HOUR_HEIGHT;
+      const heightPx = (heightMin / 60) * HOUR_HEIGHT;
+
+      // Se a tarefa começa depois do fim do calendário, não mostra (ou mostra no fim)
+      if (topMin >= (CAL_END+1)*60) continue; 
 
       const block = document.createElement("div");
       block.className = "calTask" + (t.done ? " done" : "");
-      block.style.top = `${topPx + 6}px`;
-      block.style.height = `${Math.max(34, heightPx)}px`;
+      block.style.top = `${topPx}px`;
+      block.style.height = `${heightPx}px`;
 
       const timeLabel = (t.startTime || t.endTime)
-        ? `${safeText(t.startTime || "--:--")}–${safeText(t.endTime || "--:--")}`
+        ? `${safeText(t.startTime || "")} - ${safeText(t.endTime || "")}`
         : "Sem horário";
 
       block.innerHTML = `
         <p class="tTitle" title="${safeText(t.title)}">${safeText(t.title)}</p>
-        <div class="tMeta">${timeLabel} • PRIO ${(t.priority ?? "media").toUpperCase()}</div>
+        <div class="tMeta">${timeLabel}</div>
       `;
       block.addEventListener("click", ()=> openModal("edit", t));
       host.appendChild(block);
@@ -690,72 +731,89 @@
 
     const grouped = groupTasksByDay(tasks);
 
+    // Estilos melhorados para impressão
     const html = `
       <!doctype html><html lang="pt-BR"><head>
       <meta charset="utf-8" /><title>Rotina ${wk}</title>
       <style>
-        body{ font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Arial, sans-serif; margin: 22px; color:#111; }
-        h1{ font-size: 18px; margin:0 0 6px; }
-        .muted{ color:#555; font-size: 12px; margin:0 0 16px; }
-        .day{ margin: 14px 0; padding: 12px; border: 1px solid #ddd; border-radius: 12px; }
-        .day h2{ font-size: 14px; margin: 0 0 8px; }
-        .item{ padding: 10px 12px; border: 1px solid #eee; border-radius: 12px; margin: 8px 0; }
+        body{ font-family: -apple-system, BlinkMacSystemFont, Segoe UI, Roboto, Helvetica, Arial, sans-serif; margin: 30px; color:#111; line-height: 1.4; }
+        h1{ font-size: 24px; margin:0 0 10px; border-bottom: 2px solid #eee; padding-bottom: 10px; }
+        .muted{ color:#666; font-size: 14px; margin:0 0 20px; }
+        .day{ margin-bottom: 25px; page-break-inside: avoid; }
+        .day h2{ font-size: 18px; margin: 0 0 10px; color: #000; background: #f5f5f5; padding: 5px 10px; border-radius: 6px; }
+        .item{ padding: 8px 0; border-bottom: 1px solid #eee; }
         .top{ display:flex; justify-content:space-between; gap:12px; }
-        .title{ font-weight: 700; }
-        .meta{ font-size: 12px; color:#555; margin-top: 4px; }
-        ul{ margin: 6px 0 0 18px; }
-        .done{ opacity: .75; text-decoration: line-through; }
+        .title{ font-weight: 600; font-size: 15px; }
+        .meta{ font-size: 12px; color:#555; margin-top: 2px; }
+        ul{ margin: 4px 0 0 18px; padding: 0; }
+        li { font-size: 12px; color: #444; }
+        .done{ opacity: .6; }
+        .done .title { text-decoration: line-through; }
       </style></head><body>
       <h1>Rotina Semanal</h1>
-      <p class="muted">Semana de ${formatDate(currentWeekStart)} até ${formatDate(end)} • ${wk}</p>
+      <p class="muted">Semana de ${formatDate(currentWeekStart)} a ${formatDate(end)}</p>
       ${grouped.map((arr,i)=>{
         const dt = addDays(currentWeekStart, i);
-        const items = arr.length ? arr.map(t=>{
-          const time = (t.startTime||t.endTime) ? `${safeText(t.startTime||"--:--")}–${safeText(t.endTime||"--:--")}` : "Sem horário";
+        if(arr.length === 0) return ""; // Não imprime dias vazios para economizar papel
+        const items = arr.map(t=>{
+          const time = (t.startTime||t.endTime) ? `${safeText(t.startTime||"--")} - ${safeText(t.endTime||"--")}` : "";
+          const timeStr = time ? ` • ⏰ ${time}` : "";
           const subs = Array.isArray(t.subtasks) ? t.subtasks : [];
-          const subsHtml = subs.length ? `<div class="meta"><b>Subtarefas:</b></div><ul>${subs.map(s=>`<li class="${s.done?'done':''}">${safeText(s.text)}</li>`).join("")}</ul>` : "";
-          const notes = t.notes ? `<div class="meta"><b>Notas:</b> ${safeText(t.notes)}</div>` : "";
+          const subsHtml = subs.length ? `<ul>${subs.map(s=>`<li class="${s.done?'done':''}">- ${safeText(s.text)}</li>`).join("")}</ul>` : "";
+          const notes = t.notes ? `<div class="meta" style="font-style:italic">${safeText(t.notes)}</div>` : "";
           return `<div class="item ${t.done?'done':''}">
             <div class="top">
-              <div class="title">${safeText(t.title)}</div>
-              <div class="meta">${time} • PRIO ${(t.priority??"media").toUpperCase()} • ${t.done?"Concluída":"Pendente"}</div>
-            </div>${notes}${subsHtml}
+              <div class="title">${t.done ? "✅ " : "⬜ "}${safeText(t.title)}</div>
+            </div>
+            <div class="meta">PRIO: ${(t.priority??"media").toUpperCase()}${timeStr}</div>
+            ${notes}${subsHtml}
           </div>`;
-        }).join("") : `<div class="meta">Sem tarefas.</div>`;
+        }).join("");
         return `<div class="day"><h2>${DOW[i]} • ${formatDate(dt)}</h2>${items}</div>`;
       }).join("")}
-      <script>window.onload=()=>setTimeout(()=>window.print(),120);</script>
+      <script>window.onload=()=>setTimeout(()=>window.print(),200);</script>
       </body></html>
     `;
     const w = window.open("", "_blank", "width=900,height=700");
-    w.document.open(); w.document.write(html); w.document.close();
-    toast("ok","PDF","Abrindo impressão. Salve como PDF.", 1800);
+    if(w){
+        w.document.open(); w.document.write(html); w.document.close();
+    } else {
+        toast("bad", "Erro", "Pop-up bloqueado. Permita pop-ups para imprimir.");
+    }
   }
 
   // Navigation + view animation
   function slideWeek(direction){
-    const outClass = direction === "next" ? "slideLeftOut" : "slideRightOut";
-    const inClass  = direction === "next" ? "slideLeftIn"  : "slideRightIn";
+    // Removido cloneNode complexo que causava problemas de ID duplicado e eventos
+    // Nova abordagem simples com CSS Animation na div principal
+    
+    // 1. Remove classes antigas
+    weekView.classList.remove("slideLeftOut", "slideLeftIn", "slideRightOut", "slideRightIn");
+    
+    // Força reflow
+    void weekView.offsetWidth;
 
-    const old = weekView.cloneNode(true);
-    old.id = "weekViewOld";
-    old.classList.add(outClass);
-
-    weekView.className = "weekView " + inClass;
-    $("#weekStage").insertBefore(old, weekView);
-    setTimeout(()=> old.remove(), 280);
+    // 2. Aplica animação de entrada
+    if(direction === "next"){
+        weekView.classList.add("slideLeftIn");
+    } else {
+        weekView.classList.add("slideRightIn");
+    }
   }
 
   function setWeek(weekStart, direction=null){
     currentWeekStart = weekStart;
     populateDaySelect(currentWeekStart);
     renderWeekLabel(currentWeekStart);
-    if(direction) slideWeek(direction);
-    renderAll(currentWeekStart);
+    renderAll(currentWeekStart); // Renderiza primeiro para o conteúdo novo aparecer
+    if(direction) slideWeek(direction); // Anima a entrada
   }
 
   // Events
-  addTaskBtn.addEventListener("click", ()=>{ daySelect.value = "0"; openModal("create"); });
+  addTaskBtn.addEventListener("click", ()=>{ 
+      // Não reseta o diaSelect para 0 aqui, usa o padrão do openModal
+      openModal("create"); 
+  });
   prevWeekBtn.addEventListener("click", ()=> setWeek(addDays(currentWeekStart,-7), "prev"));
   nextWeekBtn.addEventListener("click", ()=> setWeek(addDays(currentWeekStart, 7), "next"));
   exportCSVBtn.addEventListener("click", exportCSV);
@@ -774,7 +832,7 @@
   toggleTheme.addEventListener("click", ()=>{
     const isLight = toggleTheme.dataset.on === "true";
     applyTheme(isLight ? "dark" : "light");
-    toast("warn","Tema", isLight ? "Escuro" : "Claro", 1200);
+    // Removido toast repetitivo, a mudança visual é feedback suficiente
   });
 
   viewKanbanBtn.addEventListener("click", ()=>{ applyView("kanban"); renderAll(currentWeekStart); });
@@ -802,11 +860,14 @@
     let stMin = timeToMin(startTime);
     let enMin = timeToMin(endTime);
     let fixedEnd = endTime;
+    
+    // Auto-ajuste simples de hora
     if(stMin != null && enMin != null && enMin <= stMin){
-      enMin = stMin + 60;
-      fixedEnd = minToTime(enMin % (24*60));
-      endTimeInput.value = fixedEnd;
-      toast("warn","Horário","Fim ajustado para +1h.", 2000);
+      enMin = stMin + 60; // 1 hora padrão se fim < inicio
+      // Corrige rollover de 24h
+      if (enMin >= 24*60) enMin = (24*60) - 1;
+      fixedEnd = minToTime(enMin);
+      toast("warn","Horário","Fim ajustado automaticamente.", 2000);
     }
 
     const payload = {
@@ -824,14 +885,17 @@
   });
 
   // Init
+  // APLICA TEMA IMEDIATAMENTE PARA EVITAR FLASH
+  applyTheme(state.theme); 
+
   function init(){
-    // toggles persistidos
-    toggleDone.dataset.on = String(state.showDone);
-    toggleDone.setAttribute("aria-checked", String(state.showDone));
-    applyTheme(state.theme);
+    // Resto da inicialização
+    if(toggleDone) {
+        toggleDone.dataset.on = String(state.showDone);
+        toggleDone.setAttribute("aria-checked", String(state.showDone));
+    }
     applyView(state.view);
 
-    // skeleton
     buildSkeleton();
     skeleton.style.display = "grid";
     weekStage.style.display = "none";
@@ -840,7 +904,7 @@
     renderWeekLabel(currentWeekStart);
 
     const reduceMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-    const delay = reduceMotion ? 0 : 650;
+    const delay = reduceMotion ? 0 : 400; // Reduzi delay inicial
 
     setTimeout(()=>{
       skeleton.style.display = "none";
@@ -852,7 +916,6 @@
         intro.classList.add("hide");
         setTimeout(()=> intro.remove(), reduceMotion ? 0 : 520);
       }
-      toast("ok","Pronto","Visual Apple-inspired aplicado.", 2000);
     }, delay);
   }
 
